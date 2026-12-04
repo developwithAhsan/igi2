@@ -26,7 +26,7 @@ function safeJson(value) {
 }
 
 const pg = JSON.parse(capture(/const PG=(\{[\s\S]*?\});\nconst pv=/, 'page data'));
-const art = JSON.parse(capture(/const ART=(\[[\s\S]*?\]);\n/, 'article data'));
+const art = JSON.parse(await readFile(resolve(ROOT, 'site/blog/articles.json'), 'utf8'));
 const pm = JSON.parse(capture(/const PM=(\{[\s\S]*?\});\nObject\.keys\(PM\)/, 'page metadata'));
 const images = JSON.parse(capture(/const IMG=(\{[\s\S]*?\});\nconst IM=/, 'image paths'));
 const imageMap = JSON.parse(capture(/const IM=(\{[\s\S]*?\});\nconst ALT=/, 'article image map'));
@@ -54,12 +54,15 @@ function rewriteInternalLinks(markup) {
 }
 function thumbnail(item, hero) {
   const image = imageMap[item.s];
-  let style = '--p:' + item.pp + ';--z:' + item.z;
-  if (image) {
+  let style = '--p:' + (item.pp || '50% 50%') + ';--z:' + (item.z || 'cover');
+  if (item.img) {
+    style += ';--bi:url(' + item.img + ');--bp:' + (item.imagePosition || item.pp || '50% 50%') + ';--bs:' + (item.imageSize || 'cover');
+  } else if (image) {
     style += ';--bi:url(' + images[image[0]] + ');--bp:' + image[1] + ';--bs:' + (image[2] > 1 ? (image[2] * 100) + '% auto' : 'cover');
   }
-  const label = image ? imageAlt[image[0]] : item.k;
-  const classes = 'th' + (hero ? ' hero' : '') + (image ? ' im' : '');
+  const label = item.imageAlt || (image ? imageAlt[image[0]] : item.k);
+  const hasImage = Boolean(item.img || image);
+  const classes = 'th' + (hero ? ' hero' : '') + (hasImage ? ' im' : '');
   return '<div class="' + classes + '" style="' + escapeHtml(style) + '" role="img" aria-label="' + escapeHtml(label) + '"><i>' + escapeHtml(item.c) + '</i><b>' + escapeHtml(item.k) + '</b></div>';
 }
 
@@ -95,11 +98,14 @@ for (const item of art) {
     heading: item.t,
     subtitle: item.d,
     content: thumbnail(item, true) +
-      '<p class="am">By Ahsan · November 21, 2026 · ' + escapeHtml(item.m) + ' min read</p>' +
-      item.b +
+      '<p class="am">By Ahsan · ' + escapeHtml(new Date((item.datePublished || '2026-11-21') + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })) + ' · ' + escapeHtml(item.m) + ' min read</p>' +
+      item.b,
       '<p><a href="/blog/">← Back to all articles</a></p>',
     isArticle: true,
     isBlogIndex: false,
+    datePublished: item.datePublished || '2026-11-21',
+    dateModified: item.dateModified || item.datePublished || '2026-11-22',
+    image: item.img || null,
     keywords: item.kw || []
   });
 }
@@ -116,9 +122,9 @@ function structuredData(page, canonical) {
       description: page.description,
       inLanguage: 'en',
       mainEntityOfPage: canonical,
-      image: ORIGIN + '/assets/og-image-v2.jpg',
-      datePublished: '2026-11-21',
-      dateModified: '2026-11-22',
+      image: page.image ? ORIGIN + page.image : ORIGIN + '/assets/og-image-v2.jpg',
+      datePublished: page.datePublished || '2026-11-21',
+      dateModified: page.dateModified || '2026-11-22',
       keywords: page.keywords,
       articleSection: 'IGI 2 Guides',
       author: { '@type': 'Person', name: 'Ahsan' },
@@ -239,5 +245,5 @@ for (const page of pages) {
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, html, 'utf8');
 }
-if (pages.length !== 20) throw new Error('SEO prerender: expected 20 pages, generated ' + pages.length);
-console.log('Generated ' + pages.length + ' static, crawlable SEO pages (7 information pages, blog index and 12 articles).');
+if (pages.length !== pageSlugs.size + art.length) throw new Error('SEO prerender: expected ' + (pageSlugs.size + art.length) + ' pages, generated ' + pages.length);
+console.log('Generated ' + pages.length + ' static, crawlable SEO pages (' + pageSlugs.size + ' information pages including the blog index, plus ' + art.length + ' articles).');
